@@ -1,0 +1,28 @@
+# Secrets — never commit credentials
+secrets.py
+
+# Python virtual environment
+.venv/
+venv/
+env/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# MicroPython / MicroPico compiled bytecode
+*.mpy
+
+# VS Code workspace settings (keep .vscode/extensions.json if you want, ignore the rest)
+.vscode/settings.json
+.vscode/launch.json
+
+# macOS metadata
+.DS_Store
+
+# MicroPico device stub cache
+.micropico
+Pico\ W\ Stubs/
+micropython-stubs/
+typings/
