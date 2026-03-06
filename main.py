@@ -187,8 +187,9 @@ def setup_display():
 def draw_face(tft, prev_minute, weather):
     et      = get_pacific_time()
     minute  = et[4]
+    second  = et[5]
     if minute == prev_minute:
-        return prev_minute
+        return prev_minute, second
 
     year, month, day, hour = et[0], et[1], et[2], et[3]
     h12      = hour % 12 or 12
@@ -236,7 +237,7 @@ def draw_face(tft, prev_minute, weather):
         _render(fb, font_date, temp_str, temp_x, temp_y, DIM_GRAY)
     tft.blit_buffer(fb, 0, 0, W, H)
 
-    return minute
+    return minute, second
 
 
 # ── Main loop ─────────────────────────────────────────────────────────────────
@@ -276,7 +277,7 @@ def main():
     prev_minute = -1
 
     while True:
-        prev_minute = draw_face(tft, prev_minute, weather)
+        prev_minute, cur_second = draw_face(tft, prev_minute, weather)
 
         if time.ticks_diff(time.ticks_ms(), last_sync) >= SYNC_INTERVAL_MS:
             w = sync_all()         # connects, syncs NTP + weather, disconnects
@@ -284,10 +285,14 @@ def main():
                 weather = w
                 prev_minute = -1   # force redraw with new weather
             last_sync = time.ticks_ms()
+            # Re-read seconds after sync to avoid a stale sleep duration.
+            cur_second = get_pacific_time()[5]
 
         # Sleep until just before the next minute tick — avoids per-second
         # wake-ups and doesn't disturb GPIO/display state.
-        secs_remaining = 59 - get_pacific_time()[5]
+        # Uses the same time snapshot as draw_face so a minute boundary
+        # during the blit can't cause a skipped or double-rolled update.
+        secs_remaining = 59 - cur_second
         time.sleep(max(1, secs_remaining))
 
 
