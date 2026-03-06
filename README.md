@@ -2,7 +2,7 @@
 
 ![Desk clock build](img/build.jpg)
 
-A MicroPython desk clock running on a **Waveshare ESP32-S3-Zero** with a **1.69" ST7789 LCD**. The clock syncs time over WiFi via NTP, automatically handles Pacific Daylight Time, and fetches live weather from the Open-Meteo API — all rendered into a custom framebuffer with bitmap fonts and hand-rasterised weather icons.
+A MicroPython desk clock running on a **Waveshare ESP32-S3-Zero** with a **1.69" ST7789 LCD**. The clock syncs time over WiFi via NTP, automatically handles Pacific Daylight Time, and fetches live weather from the Open-Meteo API — all rendered into a custom framebuffer with bitmap fonts and hand-rasterized weather icons.
 
 ---
 
@@ -83,9 +83,9 @@ WEATHER_URL = (
 
 ## How It Works
 
-1. **Boot** — Display initialises and shows "Syncing..." while the first NTP sync completes.
+1. **Boot** — Display initializes and shows "Syncing..." while the first NTP sync completes.
 2. **NTP + Weather** — WiFi connects, `ntptime.settime()` sets the RTC, and a single GET request fetches current conditions from Open-Meteo. The radio is then turned off.
-3. **Clock loop** — `draw_face()` renders the time, date, and weather into a `bytearray` framebuffer and blits it to the display in one SPI transfer. The loop sleeps until just before the next minute tick to minimise CPU wake-ups.
+3. **Clock loop** — `draw_face()` renders the time, date, and weather into a `bytearray` framebuffer and blits it to the display in one SPI transfer. The loop sleeps until just before the next minute tick to minimize CPU wake-ups.
 4. **Periodic sync** — Every 10 minutes the WiFi reconnects, NTP and weather are refreshed, and the radio shuts off again.
 
 ### Display Layout
@@ -100,7 +100,7 @@ WEATHER_URL = (
 └──────────────────────────────┘
 ```
 
-All rendering is done in a software framebuffer (no per-pixel SPI writes) using custom bitmap font renderers and hand-rasterised 18×18 weather icons sourced from Font Awesome 6.
+All rendering is done in a software framebuffer (no per-pixel SPI writes) using custom bitmap font renderers and hand-rasterized 18×18 weather icons sourced from Font Awesome 6.
 
 ---
 
