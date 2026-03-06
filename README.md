@@ -145,5 +145,6 @@ Add a [Adafruit bq25185 USB / DC / Solar Charger with 5V Boost Board](https://ww
 ### Potential Improvements
 
 - [ ] Configurable timezone (beyond Pacific Time)
+- [ ] Add day-of-week to display
 - [ ] Support for additional weather data (humidity, UV index)
 - [ ] On-device WiFi config portal (no hardcoded credentials)
