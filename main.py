@@ -15,7 +15,7 @@ PIN_SCK = 1; PIN_MOSI = 2; PIN_RST = 3; PIN_DC = 4; PIN_CS = 5; PIN_BL = 6
 SYNC_INTERVAL_MS    = 10 * 60 * 1000   # 10 minutes – NTP + weather together
 WEATHER_URL = (
     "https://api.open-meteo.com/v1/forecast"
-    "?latitude=40.7484&longitude=-73.9967"
+    "?latitude=40.748382&longitude=-73.980412"
     "&current=temperature_2m,weather_code"
     "&temperature_unit=fahrenheit"
 )
@@ -64,9 +64,35 @@ def _wmo_icon(code):
 # ── Framebuffer renderer ──────────────────────────────────────────────────────
 
 def _text_width(font, text):
+    """Calculate the pixel width of a string rendered in the given font.
+
+    Parameters:
+        font (module): Font module exposing MAP (character list) and WIDTHS (per-char pixel widths).
+        text (str):    String to measure.
+
+    Returns:
+        int: Total pixel width of the rendered string (unmapped characters contribute 0).
+    """
     return sum(font.WIDTHS[font.MAP.index(c)] for c in text if c in font.MAP)
 
 def _render(buf, font, text, x, y, color):
+    """Draw a text string directly into a raw RGB565 framebuffer.
+
+    Iterates over each character's bitmap, testing individual bits and writing
+    the 2-byte RGB565 color into the correct framebuffer position.  Characters
+    not present in font.MAP are silently skipped.
+
+    Parameters:
+        buf   (bytearray): W×H×2-byte RGB565 framebuffer to draw into.
+        font  (module):    Font module with BITMAPS, OFFSETS, WIDTHS, OFFSET_WIDTH, HEIGHT, and MAP.
+        text  (str):       String to render.
+        x     (int):       Left edge pixel coordinate.
+        y     (int):       Top edge pixel coordinate.
+        color (int):       RGB565 color value.
+
+    Returns:
+        None: Modifies buf in place.
+    """
     hi = color >> 8;  lo = color & 0xFF
     bitmaps = font.BITMAPS;  offsets = font.OFFSETS
     widths  = font.WIDTHS;   ow = font.OFFSET_WIDTH;  fh = font.HEIGHT
@@ -104,27 +130,87 @@ def _render_icon(buf, key, x, y, color):
 # ── Time / DST ────────────────────────────────────────────────────────────────
 
 def _weekday(year, month, day):
+    """Return day-of-week (0=Monday … 6=Sunday) using Tomohiko Sakamoto's algorithm.
+    The lookup table t[] encodes a month-specific correction so that the final
+    modular arithmetic lands on the right weekday.  The +6 at the end rotates
+    the result from a Sunday-based (0=Sun) to a Monday-based (0=Mon) numbering.
+
+    Parameters:
+        year  (int): Full 4-digit year (e.g. 2026).
+        month (int): Month number, 1–12.
+        day   (int): Day of the month, 1–31.
+
+    Returns:
+        int: Day of week where 0=Monday and 6=Sunday.
+    """
     t = [0,3,2,5,0,3,5,1,4,6,2,4]
-    if month < 3: year -= 1
+    if month < 3: year -= 1   # January/February are treated as months 13/14 of the prior year
     return ((year + year//4 - year//100 + year//400 + t[month-1] + day) % 7 + 6) % 7
 
-def _pacific_offset(year, month, day, hour):
-    if month < 3 or month > 11:  return -8
-    if 3 < month < 11:           return -7
-    if month == 3:
-        sun2 = 1 + (6 - _weekday(year, 3, 1)) % 7 + 7
-        return -8 if (day < sun2 or (day == sun2 and hour < 2)) else -7
-    sun1 = 1 + (6 - _weekday(year, 11, 1)) % 7
-    return -7 if (day < sun1 or (day == sun1 and hour < 2)) else -8
+def _eastern_offset(year, month, day, hour):
+    """Return the UTC offset (hrs) for US Eastern time, accounting for DST.
 
-def get_pacific_time():
+    US DST rules:
+      • DST starts: 2:00 AM on the 2nd Sunday of March   → clocks spring forward to -4
+      • DST ends:   2:00 AM on the 1st Sunday of November → clocks fall back to -5
+
+    The 'nth Sunday of month M' formula used here:
+        1 + (6 - weekday(year, M, 1)) % 7          ← day-of-month of the 1st Sunday
+        + 7 (for the 2nd Sunday, March only)
+    Subtracting the weekday of the 1st of the month from 6 (Sunday's index) gives
+    how many days to advance from the 1st to reach the first Sunday, mod 7 to
+    wrap around if the 1st is already a Sunday.
+
+    Parameters:
+        year  (int): Full 4-digit year (e.g. 2026).
+        month (int): Month number, 1–12.
+        day   (int): Day of the month, 1–31.
+        hour  (int): UTC hour of day, 0–23 (used to detect the 2:00 AM transition).
+
+    Returns:
+        int: UTC offset in whole hours; -5 during EST, -4 during EDT.
+    """
+    if month < 3 or month > 11:  return -5   # Nov 1st Sunday onward through Feb: EST
+    if 3 < month < 11:           return -4   # April through October: EDT
+    if month == 3:
+        # Find the day-of-month of the 2nd Sunday in March
+        sun2 = 1 + (6 - _weekday(year, 3, 1)) % 7 + 7
+        # Before 2:00 AM on that Sunday → still EST; at/after → EDT
+        return -5 if (day < sun2 or (day == sun2 and hour < 2)) else -4
+    # month == 11: find the day-of-month of the 1st Sunday in November
+    sun1 = 1 + (6 - _weekday(year, 11, 1)) % 7
+    # Before 2:00 AM on that Sunday → still EDT; at/after → back to EST
+    return -4 if (day < sun1 or (day == sun1 and hour < 2)) else -5
+
+def get_eastern_time():
+    """Convert the current UTC time (from RTC) to US Eastern time.
+    time.mktime(utc) gives seconds since epoch; adding the offset in seconds
+    shifts to Eastern, and time.gmtime() converts back to a broken-down tuple.
+
+    Parameters:
+        None — reads the hardware RTC directly via time.gmtime().
+
+    Returns:
+        tuple: Broken-down local time as (year, month, mday, hour, minute,
+               second, weekday, yearday), identical in structure to time.gmtime().
+    """
     utc = time.gmtime()
-    return time.gmtime(time.mktime(utc) + _pacific_offset(utc[0],utc[1],utc[2],utc[3]) * 3600)
+    return time.gmtime(time.mktime(utc) + _eastern_offset(utc[0],utc[1],utc[2],utc[3]) * 3600)
 
 
 # ── WiFi / NTP / Weather ──────────────────────────────────────────────────────
 
 def connect_wifi():
+    """Activate the WiFi station interface and connect using credentials from secrets.py.
+
+    Polls for a successful connection up to 20 seconds (40 × 0.5 s) before giving up.
+
+    Parameters:
+        None
+
+    Returns:
+        bool: True if connected (or already connected), False if the connection timed out.
+    """
     wlan = network.WLAN(network.STA_IF)
     wlan.active(True)
     if wlan.isconnected(): return True
@@ -135,6 +221,14 @@ def connect_wifi():
     return False
 
 def sync_ntp():
+    """Synchronise the hardware RTC to UTC via NTP.
+
+    Parameters:
+        None
+
+    Returns:
+        bool: True if the RTC was updated successfully, False on any network or timeout error.
+    """
     try: ntptime.settime(); return True
     except Exception: return False
 
@@ -168,6 +262,17 @@ def sync_all():
 # ── Display setup ─────────────────────────────────────────────────────────────
 
 def setup_display():
+    """Initialise the SPI bus and ST7789 display driver, then clear the screen.
+
+    Configures the display for rotation=3 (USB connector at top) using the
+    custom rotation table for the 240×280 panel.
+
+    Parameters:
+        None
+
+    Returns:
+        st7789.ST7789: Initialised display object ready for blit_buffer() calls.
+    """
     spi = SPI(1, baudrate=40_000_000, sck=Pin(PIN_SCK), mosi=Pin(PIN_MOSI))
     tft = st7789.ST7789(
         spi, 240, 280,
@@ -185,7 +290,24 @@ def setup_display():
 # ── Clock + weather face ──────────────────────────────────────────────────────
 
 def draw_face(tft, prev_minute, weather):
-    et      = get_pacific_time()
+    """Render the clock face (time, date, weather) to the display if the minute has changed.
+
+    Skips rendering entirely when the current minute matches prev_minute, so the
+    display is only redrawn once per minute.  All text and icons are composited
+    into an in-memory RGB565 framebuffer first, then sent to the panel in a single
+    blit_buffer() call to avoid visible tearing.
+
+    Parameters:
+        tft        (st7789.ST7789): Initialised display object.
+        prev_minute (int):          Minute value from the previous draw call (or -1 to force a redraw).
+        weather    (tuple | None):  (icon_key, temp_str) from the last fetch_weather() call,
+                                    or None if weather data is unavailable.
+
+    Returns:
+        tuple(int, int): (current_minute, current_second) so the caller can detect
+                         the next minute boundary and schedule sleep accordingly.
+    """
+    et      = get_eastern_time()
     minute  = et[4]
     second  = et[5]
     if minute == prev_minute:
@@ -253,6 +375,22 @@ def draw_syncing(tft):
 
 
 def main():
+    """Entry point: set up hardware, sync time, then run the clock loop.
+
+    Start-up sequence:
+      1. Lower CPU frequency to 80 MHz to reduce power draw.
+      2. Initialise the display and attempt WiFi connection + NTP sync.
+      3. Spin on draw_syncing() until NTP succeeds (RTC default is year 2000).
+      4. Fetch initial weather, then drop WiFi radio.
+      5. Loop: redraw the clock face each minute, re-sync NTP + weather every
+         SYNC_INTERVAL_MS milliseconds, and sleep for the remainder of each minute.
+
+    Parameters:
+        None
+
+    Returns:
+        None: Runs indefinitely.
+    """
     freq(80_000_000)          # reduce CPU from 240 MHz to 80 MHz
     tft        = setup_display()
     connected  = connect_wifi()
@@ -286,7 +424,7 @@ def main():
                 prev_minute = -1   # force redraw with new weather
             last_sync = time.ticks_ms()
             # Re-read seconds after sync to avoid a stale sleep duration.
-            cur_second = get_pacific_time()[5]
+            cur_second = get_eastern_time()[5]
 
         # Sleep until just before the next minute tick — avoids per-second
         # wake-ups and doesn't disturb GPIO/display state.
