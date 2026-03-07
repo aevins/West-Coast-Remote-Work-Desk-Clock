@@ -100,7 +100,7 @@ WEATHER_URL = (
 └──────────────────────────────┘
 ```
 
-All rendering is done in a software framebuffer (no per-pixel SPI writes) using custom bitmap font renderers and hand-rasterized 18×18 weather icons sourced from Font Awesome 6.
+All rendering is done in a software framebuffer (no per-pixel SPI writes) using custom bitmap font renderers and 18×18 weather icons sampled from the OpenWeatherMap night-mode icon set.
 
 ---
 
@@ -108,11 +108,13 @@ All rendering is done in a software framebuffer (no per-pixel SPI writes) using 
 
 All dependencies are bundled in `lib/` — no package manager required.
 
-| Library | Source |
-|---------|--------|
+| Library / Asset | Source |
+|-----------------|--------|
 | `st7789py.py` | [russhughes/st7789py_mpy](https://github.com/russhughes/st7789py_mpy) |
 | `requests.py` | MicroPython standard library |
 | `NotoSans_*.py` | Pre-converted bitmap fonts |
+| Weather icons | [OpenWeatherMap](https://openweathermap.org/) night-mode PNG set, downsampled to 18×18 RGB565 |
+| WMO code → icon mapping | [@stellasphere](https://gist.github.com/stellasphere/9490c195ed2b53c707087c8c2db4ec0c) — *WMO weather interpretation code descriptions & images* |
 
 ---
 
